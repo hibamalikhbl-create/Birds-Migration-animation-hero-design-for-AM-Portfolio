@@ -1,0 +1,349 @@
+# Northline Migration — exact recreation prompt
+
+Build a single-file, four-section, scroll-driven 3D website called **Northline Migration**, about tracking the autumn migration of snow geese. The whole page is one fixed full-screen WebGL canvas (three.js r160) drawn behind fixed HTML text layers. Very tall empty sections (2600vh in total) supply the scroll distance. Each section has its own 3D scene, its own camera and its own render target. Scrubbed GSAP ScrollTrigger timelines move each camera along exported CatmullRom paths, and full-screen shader transitions blend one scene into the next: a soft circle reveal, a tilted line wipe, and a magnifier zoom with a ripple. A final pass adds a cursor fluid distortion, chromatic aberration, a vignette and film grain. The mood is a calm, neutral graphite and silver winter: no blue cast, no green, no teal.
+
+## 1. Libraries, fonts and head
+
+| Item | Value |
+|---|---|
+| three.js | 0.160.0 as an ES module through an importmap: "three" → https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js, "three/addons/" → https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/ |
+| Loaders | GLTFLoader with MeshoptDecoder (three/addons/libs/meshopt_decoder.module.js) |
+| GSAP | 3.12.5: gsap.min.js, ScrollTrigger.min.js and CustomEase.min.js from https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ |
+| Lenis | 1.1.13 UMD from https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js |
+| Font | Exo 2 from Google Fonts, weights 300, 400 and 500: https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500&display=swap (preconnect to fonts.googleapis.com and fonts.gstatic.com). Every piece of text uses Exo 2. Headlines are weight 300, small uppercase labels are 500, and the logo wordmark is 400. |
+| Title | "Northline Migration". Meta description: "Northline Migration follows the snow geese from the Arctic to the southern lakes." |
+
+Custom eases, registered with CustomEase:
+- **camInOut**: "M0,0 C0.1,0 0.1,0.1 0.5,0.5 0.9,0.9 0.9,1 1,1".
+- **customInOut**: "M0,0 C0.32,0.02 0,1 1,1", the same curve as cubic-bezier(.32,.02,0,1).
+
+## 2. Assets (exact URLs)
+
+| Asset | URL | Use |
+|---|---|---|
+| Overcast sky looking straight up (bright centre) | https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261204_095523_42e38021-e282-4bb1-9303-f7ee82c85b4a.png&w=1536&q=85 | Section 1 sky disc; Section 4 cloud layer; ice noise in Section 3. Wrapping is MirroredRepeat on both axes. |
+| Equirectangular moon map | https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261204_095521_f376c2d9-751b-4b1a-a09d-8c84ee677b5f.png&w=2048&q=85 | Section 2 moon colour and emissive map |
+| Tall dawn matte painting (sky, cloud sea with a low sun, frozen lake) | https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261204_095524_28275d06-1b89-4b33-b2a0-6b9ffaf2b33b.png&w=1080&q=85 | Section 3 sky dome, sampled by view direction. wrapS is MirroredRepeat. |
+| 2×2 sheet of four macro snow crystals on black | https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261204_095527_80891eb5-dcaa-4e09-8837-1085b8aca7af.png&w=1024&q=85 | Section 4 crystal sprites (one quadrant each) |
+| Snow goose, 444 triangles (vortex level of detail) | https://cdn.jsdelivr.net/gh/MahumSamar/sky-creatures-models@v1/goose-vortex.glb | Section 1, 2,000 instances |
+| Snow goose, 4,478 triangles | https://cdn.jsdelivr.net/gh/MahumSamar/sky-creatures-models@v1/goose-low.glb | Sections 2, 3 and 4 |
+| Snow bunting | https://cdn.jsdelivr.net/gh/MahumSamar/sky-creatures-models@v1/bunting.glb | Section 4 |
+| Snowy owl | https://cdn.jsdelivr.net/gh/MahumSamar/sky-creatures-models@v1/owl.glb | Section 4 |
+
+All textures load with THREE.TextureLoader, sRGB colour space, anisotropy 4. Each GLB has one textured mesh. Prepare its geometry the same way every time:
+- Convert every quantised attribute to Float32 (read each component with getComponent, then write a new BufferAttribute).
+- Apply the mesh's world matrix.
+- **Owl only:** rotate the geometry by +90° about X, then +90° about Y. The owl model stands upright facing +Z; after these turns it flies head first along +X.
+- Centre the geometry on its bounding box and scale it so the wingspan (the Z extent) is exactly 1.
+- Recompute the normals.
+
+After this, every bird has its head on +X, its back up on +Y and its wings along Z.
+
+## 3. Colours
+
+| Token | Hex | Use |
+|---|---|---|
+| ink | #eeeff2 | All text, buttons, magnifier strokes |
+| silver | #d3d5db | Wind lines in Section 4 |
+| cool grey | #9a9ba7 | — |
+| warm grey | #5d585b | — |
+| dark | #1f1d1f | Page background, loader edge |
+| vignette colour | #0e0d0f | Final pass vignette |
+
+## 4. Page structure (DOM in order)
+
+Root font size is clamp(12px, .6944vw, 16px), so 1rem is 10px at 1440 px wide. It is 13px below 1024 px and 12px below 744 px. body: Exo 2 300, colour ink, background dark, antialiased. Links have no underline.
+
+1. **Loader** (fixed, full screen, z 50). Background radial-gradient(circle at 50% 50%, #3b383b 0%, #1f1d1f 70%). Centred ring 9rem square: an SVG viewBox 0 0 100 100 rotated -90°, with two circles at r 48 and stroke-width 1. The track uses stroke rgba(238,239,242,.18); the arc uses #eeeff2 with stroke-dasharray 301.6 and its dashoffset animating from 301.6 to 0. A centred percentage number (1rem, letter-spacing .2em) sits on top. At the bottom (3rem up) is the line "Click anywhere to enable audio" (.75rem, .3em tracking, uppercase, opacity .6). A click on the loader turns the wind audio on.
+2. **Canvas** (fixed, inset 0, 100vw × 100vh, z 0).
+3. **Header frame** (fixed, full screen, z 20, pointer-events none except on its children):
+   - **Logo** at left 2.6rem, top 2.2rem: a feather outline SVG (1.9rem × 3rem, stroke #eeeff2 1.4, a leaf shape with a central quill and three barbs). Beside it, with a .9rem gap, the two-line wordmark "NORTHLINE / MIGRATION" in weight 400, 1.05rem, letter-spacing .26em, line-height 1.15, uppercase.
+   - **Hairline** at top 2.85rem, from left 15rem to right 6.4rem, 1px high: a linear gradient of rgba(238,239,242,0) → .35 at 12% → .35 at 88% → .1.
+   - **Vertical nav** at left 2.6rem, top 7.4rem, gap 1.25rem: "The Sky", "The Birds", "The Journey". Each is .92rem, weight 500, .14em tracking, uppercase, opacity .85, and 1 on hover.
+   - **Menu button** at right 2.6rem, top 1.65rem: a 2.4rem ink-filled circle with a three-line burger icon in dark (.95rem lines, .3rem apart). It opens a full-screen menu panel: background rgba(31,29,31,.86) with backdrop blur 10px, the same three links centred at 3.4rem, and a round ink close button "✕". It fades over .5s with customInOut.
+   - **Sound button** at right 2.6rem, bottom 2.4rem: a 2.4rem circle with a 1px rgba(238,239,242,.55) border holding four 2px × .4rem bars. When sound is on, the bars run an equaliser animation (scaleY .5 → 1.6 → .5 over 1s, delays 0, -.3s and -.6s).
+   - Nav links scroll with Lenis over 2.5s: "The Sky" to 0, "The Birds" to the top of section 2, "The Journey" to the top of section 4 plus one viewport.
+4. **Scroll prompt** (fixed, bottom 2.6rem, centred): "Scroll to explore", .8rem, weight 500, .3em tracking, uppercase. Below it is a 1px × 2.2rem line with a white-to-transparent gradient that grows and shrinks in a loop (keyframes over 2.2s: scaleY 0→1 from the top, then 1→0 to the bottom).
+5. **Four fixed UI layers**, one per section (z 10, pointer-events none, hidden by default except layer 1). Each contains absolutely positioned full-screen blocks, described in section 8.
+6. **Sections**: four empty blocks with heights 300vh, 700vh, 600vh and 1000vh (ids sky, birds, (none), journey).
+
+## 5. Scroll engine
+
+- Lenis: duration 2, easing t → 1-(1-t)^3, smoothWheel on. Call lenis.raf yourself from gsap.ticker with time × 1000 (the autoRaf option is ignored in 1.1.13). Set gsap.ticker.lagSmoothing(0) and lenis.on('scroll', ScrollTrigger.update). Use manual scroll restoration and start at 0.
+- Scroll is locked (lenis.stop and an overflow-hidden class on html) until the intro unlocks it.
+- **Each section's driver** is a paused GSAP timeline with a ScrollTrigger: trigger is the section, scrub 1.5. It tweens scrollPosition from 0 to 1 (ease none, duration 1). It also sets the section's UI layer to autoAlpha 1 at time .001 and autoAlpha 0 at .999; the last section keeps autoAlpha 1.
+
+| Section | ScrollTrigger start | ScrollTrigger end | pathRange end | cameraZOffset | Brownian drift |
+|---|---|---|---|---|---|
+| 1 | top top | bottom top-=35% | .6 | 16 | off |
+| 2 | top top+=35% | bottom top-=35% | .82 | 9.5 | off |
+| 3 | top top+=35% | bottom top-=120% | 1 | 50 | on |
+| 4 | top top+=100% | bottom bottom | .99 | 5 | on |
+
+- Each frame: camPath = scrollPosition × pathRange end.
+- **Camera tweens.** Build two paused timelines from the exported markers.
+  - Camera timeline: for each pair of cam-marker entries [pathProgress, time], tween cameraPathProgress to the next marker's pathProgress over (next time − this time). The same tween moves cameraFocalLength to focal-length[n+1][0], or to focal-length[0][0] when that entry is missing.
+  - Ease: none, but camInOut for every segment when there are more than two markers.
+  - Target timeline: built the same way from tgt-marker, tweening cameraTargetPathProgress.
+  - Each frame, set both timelines' progress to camPath.
+- **Camera placement each frame:**
+  1. Set the focal length (filmGauge 100), so the vertical FOV is 2·atan(50/max(aspect,1)/f).
+  2. Put the camera at cameraPath.getPointAt(cameraPathProgress) and look at cameraTargetPath.getPointAt(cameraTargetPathProgress). Both paths are THREE.CatmullRomCurve3 (centripetal) through the exported points.
+  3. translateX/Y/Z by cameraXTranslate, cameraYTranslate and cameraZTranslate.
+  4. **Desktop only** (not touch), pointer parallax around a pivot ahead of the camera:
+     - Multiply by the Brownian matrix: position amplitude .082, rotation amplitude .046, frequencies .29 and .1, speed .8, built from sums of sines. Only sections 3 and 4 use it.
+     - Then translateZ(-cameraZOffset).
+     - Rotate by Euler(smooth0.y × .024, -smooth0.x × .024, 0), then by Euler(0, 0, (smooth0.x - smooth1.x) × -.05).
+     - Then translateZ(+cameraZOffset).
+  5. The pointer is in GL coordinates (-1…1, y up). smooth0 lerps toward it at .032 × (dt/16ms) per frame; smooth1 lerps at .025 × (dt/16ms).
+
+## 6. The four scenes
+
+Every bird uses MeshLambertMaterial with the model's texture map, DoubleSide and fog on. A vertex-shader wing flap is injected with onBeforeCompile:
+- Per-instance attribute aPhase is a random number from 0 to 100.
+- wTip = pow(clamp(abs(position.z)/.5,0,1),1.5).
+- fl = sin(uTime × uFlapFreq × (.85+.3·fract(aPhase·.37)) + aPhase).
+- y += uFlapAmp·wTip·fl, and z *= 1 − .08·wTip·max(fl,0).
+
+Birds are InstancedMeshes (dynamic usage, frustum culling off). Each frame, every instance gets a basis matrix: X is its flight direction, Z = X × worldUp, Y = Z × X, scaled and placed.
+
+Soft particles are THREE.Points with additive blending, depthWrite off and fog support:
+- point size = uSize × aSize × (viewportHeight·DPR/2) / -viewZ;
+- the disc alpha is 1 − smoothstep(1 − soft, 1, distance to the sprite centre × 2);
+- the fall option moves points down at uFall × time × (.4 + .6·rand) with a sideways sway of sin(time·.3 + rand·2π) × .25 × uFall, wrapped in y with mod.
+
+### Section 1 — the vortex (300vh)
+- Camera data: focal-length [[80, 0], [80, 0.0693]]; cam-marker [[0, 0], [1, 1]]; tgt-marker [[0, 0], [1, 1]]; ui-marker [[0, 0], [0.3686, 0.3686]]; cam-path [[0, -16.1408, 0], [0, -7.9607, 0]]; tgt-path [[0, -9.3537, 0], [0, -0.5669, 0]].
+- Intro option cameraZTranslate starts at 3. Background #1d1b1d, Fog(#55525a, 12, 42).
+- Lights: HemisphereLight(#f4f4f8, #c9c8cf, 2.4) and a DirectionalLight(white, 1.4) at (.3, 1, .2).
+- **Sky disc.** A 90 × 90 plane rotated +90° about X at y 0 (facing down at the camera below), drawn first with fog off. Its shader:
+  - c = (uv − .5)/.13 and r = length(c);
+  - the sky texture is sampled at (rotate(time·.01)·c·.42) + .5;
+  - colour = pow(sky, 1.3)·.8, then mixed toward (.13,.125,.135) by smoothstep(.35, 1.25, r) × .85.
+- **The vortex.** A closed CatmullRom loop ('catmullrom', tension .85) through 8 points on a horizontal circle of radius 4.5, centred on the exported shoal empty (-0.1145, -6.0547, 0). Sample it at 512 points with tangents.
+  - 2,000 geese (1,000 on phones) use the vortex model: emissive #2a2a2e, flap amplitude .16, frequency 13.
+  - Each goose has a random start u, a speed clamp(rand, .5, 1), an offset (rand ±1 along the loop normal, ±3 vertical, ±1 along the tangent) and a scale of .3 to 1 × .78.
+  - Each frame: u = fract(start + time × .1 × speed). Interpolate the position and tangent and add the offsets. The goose faces along the tangent with world up as up.
+- **Snow.** 3,000 points (1,500 on phones) in x/z ±10 and y -16…0, size .022 to .066, opacity .352, soft .6.
+
+### Section 2 — the moon (700vh)
+- Camera data: focal-length [[65, -0.0017], [80, 1]]; cam-marker [[0, 0], [0, 0.596], [1, 1]]; tgt-marker [[0, 0], [0, 0.596], [1, 1]]; ui-marker [[0, 0.0818], [0, 0.207], [0, 0.3322], [0, 0.4574], [0, 0.5826], [0.3044, 0.7162]]; cam-path [[0, -4.7923, -23.277], [0.285, -3.8584, -22.0058], [0.8017, -3.729, -20.9838], [0.9678, -4.6098, -20.7366], [0.9688, -7.3717, -20.7359]]; tgt-path [[0, -4.7923, -17.8219], [0.5203, -4.4738, -17.8219], [1.2697, -4.4301, -17.8219], [1.6758, -4.8978, -17.8219], [1.7095, -5.8607, -17.8219], [1.7095, -8.4414, -17.8219]]. Shoal paths: sardine-low-1 [[3.9386, -4.3706, -20.5378], [0.2552, -6.0128, -20.299], [-4.2074, -6.1072, -19.7174]]; sardine-low-2 [[-4.0513, -3.9438, -18.7252], [-2.2827, -3.2139, -17.2501], [0.4138, -4.7276, -13.6991]]; sardine-low-2-pat [[0.8226, -3.8194, -13.3795], [3.2274, -3.8977, -15.9616], [4.6625, -5.4632, -18.9568]]; sardine-low-3 [[0.8226, -3.8194, -13.3795], [3.2274, -3.8977, -15.9616], [4.6625, -5.4632, -18.9568]].
+- cameraZTranslate = 2.5 × (1 − clamp(scrollPosition/.3, 0, 1)). The camera dollies in over the first 30% of the section.
+- FogExp2(#1f1d20, .022).
+- **Sky dome.** A BackSide sphere of radius 900 that follows the camera, with depthWrite off. Its colour:
+  - a gradient from mid #201e22 to top #3a373d over y 0….8, and from mid to bottom #0f0e10 over -y 0….6;
+  - plus #1c1b1f × pow(max(dot(dir, normalize(0,.55,1)),0), 3).
+- AmbientLight(white, .25) and DirectionalLight(white, 2.6) at (-2, 3, -6).
+- **Light shafts.** A 70 × 50 additive plane at (0, 4, 4). Its shader:
+  - p = uv − (.5, 1.05), a = atan(p.x, -p.y);
+  - rays = pow(.5 + .5·sin(a·23 + t·.15)·sin(a·37 − t·.11 + 1.3), 3);
+  - mask = smoothstep(1.05, .1, |p|)·smoothstep(.7, 0, |a|);
+  - colour (.85, .86, .9)·rays·mask·.06.
+- **The moon.**
+  - A group at the exported earth transform: position (0, -4.7923, -17.8219), quaternion (-0.159, 0, 0, 0.9873), scale 2.834.
+  - Inside it, a sphere of radius .355 (96 × 64 segments) with MeshStandardMaterial: moon map, roughness 1, metalness 0, emissive white, emissiveMap moon, emissiveIntensity .38.
+  - **Spin.** Each frame, spin += 1e-4 × 2π × min(1 + |deltaCamPath| × 3000, 13.043) × (dt/16ms) + dragVelocity, so scrolling makes it spin faster. Dragging horizontally with the pointer adds dx × .0004 to dragVelocity, which decays × .92 per frame.
+  - **Glow.** A camera-facing additive plane 2.3 × 2.834 wide at the moon centre: g = smoothstep(1, .33, r)·.45 + smoothstep(.5, .33, r)·.25, colour (.92, .93, .96)·g·.34.
+- **Snowflake bokeh.** 100 points in x ±7, y -11…1, z -26…-12; size .2 to .6, opacity .42, soft .85, fall .35, wrap 7.
+- **Dust.** 1,200 points in x ±10, y -12…3, z -30…-8; size .015 to .04, opacity .35, soft .5, fall .5.
+- **Three goose shoals** of 50 (detailed goose, flap .14 at frequency 11), one on each exported path (sardine-low-1, -2 and -3).
+  - Each bird has an offset of ±.5 along the normal, ±.35 along the binormal and ±.6 along the tangent, a progress jitter of ±.06 and a scale of .22 to .34.
+  - The shoal's base progress = fract(time / rand(16..22) + shoal index × .33).
+  - Birds scale down to nothing within 8% of either path end.
+- Vignette .2.
+
+### Section 3 — frozen dawn (600vh)
+- Camera data: focal-length [[80, 0], [80, 0.0763]]; cam-marker [[0, 0], [1, 1]]; tgt-marker [[0, 0], [1, 1]]; ui-marker [[0.2902, 0.2892], [0.8276, 0.8273]]; cam-path [[0, 41.3504, -25], [0, -12.7566, -25]]; tgt-path [[0, 50.0032, 0], [0, -20.2228, 0]]. Flock paths (closed loops): sardine-low-1 [[-27.1326, -7.5064, 10.0115], [-18.4386, -5.5285, 13.842], [-5.9891, -5.7797, 13.0373], [-9.7526, -10.8618, 6.8248], [-23.2146, -11.149, 5.3777]]; seagul-1 [[-62.4246, 34.883, 36.2124], [-41.4013, 41.6774, 6.9572], [-6.7597, 39.4798, 35.2546], [-34.7444, 34.8221, 64.1752]]; seagul-2 [[-2.5218, 45.2605, 90.0159], [27.4012, 49.1621, 48.127], [76.134, 47.9214, 88.2157], [36.516, 47.6197, 129.3197]].
+- Sunrise uSun = smoothstep(0, .7, camPath).
+- **Sky dome function, domeCol(dir, sunK):**
+  - el = asin(dir.y), az = atan(dir.x, dir.z).
+  - v = clamp((el − rad(-6))/(rad(28) − rad(-6)), 0, 1).
+  - u = .5 + az/2.3, folded with abs(fract(u·.5)·2 − 1), then remapped to .15 + u·.7.
+  - img = texture(dawn, (u, mix(.6, .95, v))), mixed toward zenith (.3, .29, .31) by smoothstep(rad 24°, rad 55°, el).
+  - Sun direction = normalize(0, mix(-.02, .06, uSun), 1). Add (1, .97, .92)·(pow(s,900)·1.6·sunK + pow(s,60)·.25 + pow(s,8)·.1)·mix(.55, 1, uSun), where s is the dot product with the sun direction.
+  - Multiply everything by mix(.78, 1, uSun).
+- The dome is a BackSide sphere of radius 1500 that follows the camera.
+- **Frozen lake.** A 4000 × 4000 plane at y 0, rotated -90° about X, DoubleSide.
+  - Noise: n1, n2 and n3 are the red channel of the sky texture at world xz × .004, × .021 + .3 and × .09.
+  - Base = mix((.43,.43,.46), (.78,.78,.8), n1·.6 + n2·.4).
+  - Cracks = smoothstep(.02, 0, |n2 − .52|)·.5 + smoothstep(.015, 0, |n3 − .5|)·.25, mixed toward (.93, .94, .96).
+  - **Seen from above:** the reflection is domeCol(normalize(reflect(view) + small noise), 0). The Fresnel term is .25 + .75·pow(1 − max(−V.y, 0), 5), and colour = mix(base, reflection, fresnel·.8). Past 250…1400 units the surface fades into domeCol(view direction pushed just below the horizon, 0).
+  - **Seen from below:** a dark (.16,.155,.165) to bright (.72,.72,.75)·(.7+.5·n2) gradient by pow(up, 1.2), with cracks glowing, fading to (.12,.115,.125) over 10…120 units.
+- A dark BackSide box 600 × 300 × 600 centred at y -150.5 (#121113) forms the under-ice volume.
+- HemisphereLight(#f2efe9, #6a6770, 2.2) and DirectionalLight(#fff5e6, 1.5) at (0, .4, 1).
+- **Particles.**
+  - 5,000 ice-crystal points (2,500 on phones) under the ice: x ±40, y -30…-.5, z -40…60, size .02 to .07, opacity .5.
+  - 2,500 falling snow points: x ±60, y -2…70, z -40…80, size .05 to .14, opacity .45, fall 1.2, wrap 40. They are hidden once the camera is below y -2.
+- **Two geese flocks in V formation** (11 birds each, scale 1.55, flap .14 at frequency 10) fly round the closed exported paths seagul-1 and seagul-2.
+  - Slot i sits at rank ceil(i/2), side ±1: 1.5 back per rank and 1.6 to the side per rank.
+  - Lap time is 55 to 70 s; the second flock starts half a lap ahead.
+- **Sun billboard.** An additive camera-facing plane 430 wide, 1400 units along the sun direction, visible only while the camera is above the ice. Its shader:
+  - rays = pow(.5 + .5·sin(a·18 + t·.05)·sin(a·29 − t·.04 + 2), 4);
+  - g = (smoothstep(1, 0, r)·rays·.35 + smoothstep(.5, 0, r)·.15)·mix(.4, 1, uSun);
+  - colour (1, .97, .92)·g·.8.
+- Vignette .45.
+
+### Section 4 — the creature pass (1000vh)
+- Camera data: focal-length [[80, 0], [80, 0.0238]]; cam-marker [[0, 0], [1, 1]]; tgt-marker [[0, -0.0013], [1, 0.8048], [1, 1]]; ui-marker [[0.2003, 0.2003], [0.4982, 0.4981], [0.6809, 0.6809], [0.8311, 0.831], [0.9287, 0.9287]]; cam-path [[0, -6, 55.1432], [0, -6, -0.0855], [0, -6, -1.8722], [-1.2914, -5.9606, -2.3088], [-1.7217, -5.921, -1.4372], [-1.5363, -5.8354, -0.1971], [-0.7147, -5.675, 0.7562], [0.1514, -5.5373, 1.1893], [2.1304, -5.4238, 1.3347], [2.9056, -7.2787, 1.0157], [2.9056, -10.0813, 1.0157]]; tgt-path [[0, -6, 61.9111], [0, -6, 56.8927], [0, -6, 16.9843], [0, -6, 5.7415], [0, -6, 0.0024]]. The camera moves backwards (toward -Z) while looking toward +Z, so the creatures appear beside the viewer and fall away into the distance. At the end it curls under the owls and looks up at them.
+- Fog(#2b292c, 6, 60).
+- **Sky dome:** top #5f5b60, mid #3a373b, bottom #1c1a1c, plus a glow of #3a383c toward (.2, .35, 1) at power 4.
+- **Cloud layer.** A BackSide sphere of radius 800 that follows the camera, transparent. Its shader:
+  - uv = dir.xz/(|dir.y| + .35)·.35 + .5 + (time·.002, 0);
+  - colour = sky texture·.62;
+  - alpha = smoothstep(-.05, .25, dir.y)·.55 + smoothstep(.05, -.35, dir.y)·.25.
+- HemisphereLight(#f1f2f6, #9d9ba3, 2.5) and DirectionalLight(white, 1.6) at (-.4, 1, -.6).
+- **Reveals.** Each is sine.inOut over .08 of camPath, starting at:
+  - .37: particles and wind lines;
+  - .42: snow buntings;
+  - .62: geese;
+  - .78: snowy owls.
+  - Birds fade with material opacity; depthWrite is on only above .98.
+- **Bird groups.** Every exported instance gets [position, quaternion, scale]. Owls and buntings also get an extra 180° turn about Y.
+  - Each bird drifts along its own heading by sin(time·.35 + phase) × glide and bobs vertically by sin(time·.6 + phase·2) × glide × .4.
+
+| Group | Model | Instances | Scale × exported scale | Flap amp / freq | Glide |
+|---|---|---|---|---|---|
+| Snowy owls | owl | whale list | 14 | .035 / 2.2 | .25 |
+| Snow buntings | bunting | krill list | 1.7 | .2 / 24 | .12 |
+| Geese | goose-low | sardine list | .33 | .13 / 10 | .2 |
+
+- **Crystal sprites.** Additive THREE.Sprites, each using one quadrant of the crystal sheet (repeat .5, offset by quadrant).
+  - One sprite of scale 2.6 sits at the exported phyto1 position (0, -6, 39.6839).
+  - 46 more sprites are spread at z 30 to 80, at angle rand·2π and radius rand(.9..4.5) × (z − 22)/25 around (0, -6), with y squashed × .7. Their scale is .2 to .75; they spin at ±.15 rad/s and bob slightly.
+  - **Lens crystal.** A scale-1.9 sprite placed under the magnifier: 9 units in front of the section's start camera (0, -6, 55.14), at the magnifier's screen position (uOrigin), using hh = 9·50/max(aspect,1)/80, x = −(ox·2 − 1)·hw, y = −6 + (oy·2 − 1)·hh.
+- **Motes.** 3,000 points: x ±8, y -12…0, z -6…62, size .01 to .035, opacity .32 × reveal.
+- **Wind lines.** 130 LineSegments in #d3d5db at opacity .12 × reveal, each 1.5 to 5 long along +Z. They drift with position.z = −(time·.8 mod 8).
+- Vignette .55.
+
+Exported instance lists for section 4, as (x, y, z | qx, qy, qz, qw | scale):
+- **Owls (whale):** (0.2293, -5.782, 0.121 | 0, -0.866, 0, 0.5 | 0.1302); (-2.4474, -4.9895, -1.0082 | 0, -0.866, 0, 0.5 | 0.1053); (-4.0729, -7.0073, -0.5384 | 0, -0.866, 0, 0.5 | 0.1165); (0.0943, -7.2004, -1.3249 | 0, -0.866, 0, 0.5 | 0.1216); (-2.7921, -6.1997, -2.9492 | 0, -0.866, 0, 0.5 | 0.1165); (-5.4375, -5.3861, -0.6226 | 0, -0.866, 0, 0.5 | 0.1053); (-0.2489, -5.3505, -2.7199 | 0, -0.866, 0, 0.5 | 0.07); (0.9414, -4.1919, -1.9893 | 0, -0.866, 0, 0.5 | 0.07); (-2.8148, -7.8463, -2.4112 | 0, -0.866, 0, 0.5 | 0.1165); (1.0631, -6.0137, -1.8668 | 0, -0.866, 0, 0.5 | 0.1216); (-2.2466, -5.405, 0.8027 | 0, -0.866, 0, 0.5 | 0.0577)
+- **Buntings (krill):** (0, -5.7859, 24.6423 | 0, -0.866, 0, 0.5 | 0.2312); (-2.2518, -4.9732, 24.6505 | 0, -0.866, 0, 0.5 | 0.2312); (0.8212, -6.878, 22.9805 | 0, -0.866, 0, 0.5 | 0.2312); (-2.2213, -6.8306, 23.4943 | 0, -0.866, 0, 0.5 | 0.2069); (3.6298, -5.9894, 28.446 | 0, -0.866, 0, 0.5 | 0.2106); (1.1569, -4.2863, 28.9657 | 0, -0.866, 0, 0.5 | 0.316); (3.8022, -6.7705, 27.2957 | 0, -0.866, 0, 0.5 | 0.1524); (6.5491, -4.5357, 30.8806 | 0, -0.866, 0, 0.5 | 0.2067); (1.5946, -6.4361, 27.7526 | 0, -0.866, 0, 0.5 | 0.2312); (2.4595, -4.2909, 25.8272 | 0, -0.866, 0, 0.5 | 0.2312); (-2.5749, -6.195, 27.4209 | 0, -0.866, 0, 0.5 | 0.2312); (-4.9109, -5.4137, 28.3336 | 0, -0.866, 0, 0.5 | 0.1828); (-1.3317, -3.9771, 27.0224 | 0, -0.866, 0, 0.5 | 0.1971); (-1.4299, -7.7107, 29.5103 | 0, -0.866, 0, 0.5 | 0.2016); (-4.9688, -6.5413, 27.1204 | 0, -0.866, 0, 0.5 | 0.2696); (-5.171, -4.834, 24.7626 | 0, -0.866, 0, 0.5 | 0.2312); (-1.774, -8.2432, 25.9394 | 0, -0.866, 0, 0.5 | 0.2312); (-4.663, -6.7618, 23.5495 | 0, -0.866, 0, 0.5 | 0.2312); (1.3503, -5.3962, 22.9211 | 0, -0.866, 0, 0.5 | 0.1732); (-2.7071, -7.0425, 20.9801 | 0, -0.866, 0, 0.5 | 0.1381); (-0.0917, -4.2971, 21.3226 | 0, -0.866, 0, 0.5 | 0.2312); (-2.261, -4.2971, 22.2908 | 0, -0.866, 0, 0.5 | 0.2312); (4.0247, -6.1294, 25.0441 | 0, -0.866, 0, 0.5 | 0.2312); (2.059, -7.1834, 21.8016 | 0, -0.866, 0, 0.5 | 0.1624); (1.1007, -3.5457, 25.981 | 0, -0.866, 0, 0.5 | 0.2312); (-4.3559, -5.926, 21.8712 | 0, -0.866, 0, 0.5 | 0.2312); (-2.4112, -5.2812, 30.1083 | 0, -0.866, 0, 0.5 | 0.1832); (2.0823, -5.2812, 31.4068 | 0, -0.866, 0, 0.5 | 0.2312); (4.218, -5.2812, 31.3556 | 0, -0.866, 0, 0.5 | 0.1867); (4.6426, -5.0472, 23.7933 | 0, -0.866, 0, 0.5 | 0.2312); (-0.44, -8.5672, 22.3821 | 0, -0.866, 0, 0.5 | 0.2312); (3.1051, -6.5197, 21.4927 | 0, -0.866, 0, 0.5 | 0.2312); (4.0544, -3.6935, 22.8033 | 0, -0.866, 0, 0.5 | 0.2312); (2.6659, -4.5139, 22.3837 | 0, -0.866, 0, 0.5 | 0.2312); (-3.4825, -8.5197, 22.8959 | 0, -0.866, 0, 0.5 | 0.2312); (2.541, -8.4596, 26.6973 | 0, -0.866, 0, 0.5 | 0.2312); (-2.6912, -9.3999, 28.9119 | 0, -0.866, 0, 0.5 | 0.2312); (-3.0352, -9.9323, 25.341 | 0, -0.866, 0, 0.5 | 0.2312); (-5.9242, -8.4509, 22.9511 | 0, -0.866, 0, 0.5 | 0.2312); (-3.9683, -8.7316, 20.3817 | 0, -0.866, 0, 0.5 | 0.2312); (2.5278, -8.4619, 23.711 | 0, -0.866, 0, 0.5 | 0.2312); (3.9361, -7.9837, 23.4021 | 0, -0.866, 0, 0.5 | 0.2312); (5.6959, -6.9469, 29.3327 | 0, -0.866, 0, 0.5 | 0.3211); (6.2892, -8.1672, 27.7917 | 0, -0.866, 0, 0.5 | 0.2312); (5.486, -5.2337, 26.9607 | 0, -0.866, 0, 0.5 | 0.2312); (6.1611, -7.1331, 25.9465 | 0, -0.866, 0, 0.5 | 0.2312); (-1.9691, -3.5924, 19.966 | 0, -0.866, 0, 0.5 | 0.2312); (-5.1783, -4.2725, 20.0227 | 0, -0.866, 0, 0.5 | 0.2312)
+- **Geese (sardine):** (0.1138, -5.7676, 12.7738 | 0, 0.5, 0, 0.866 | 1.9212); (1.4285, -4.6984, 12.6585 | 0, 0.5, 0, 0.866 | 1.9212); (-1.0139, -4.7221, 13.216 | 0, 0.5, 0, 0.866 | 1.9212); (-0.6342, -7.1794, 11.3642 | 0, 0.5, 0, 0.866 | 1.6552); (3.4916, -5.6152, 15.1383 | 0, 0.5, 0, 0.866 | 1.7686); (1.7018, -5.2768, 15.1899 | 0, 0.5, 0, 0.866 | 1.6598); (1.6132, -6.4381, 13.9864 | 0, 0.5, 0, 0.866 | 1.8559); (-0.7057, -6.598, 14.9674 | 0, 0.5, 0, 0.866 | 1.9212); (-2.8856, -5.6877, 14.9336 | 0, 0.5, 0, 0.866 | 1.3729); (-3.43, -6.4319, 13.5592 | 0, 0.5, 0, 0.866 | 1.9212); (0.0739, -3.7788, 16.3381 | 0, 0.5, 0, 0.866 | 1.7491); (1.6777, -4.7223, 9.3552 | 0, 0.5, 0, 0.866 | 1.6867); (-4.1761, -4.2918, 11.9982 | 0, 0.5, 0, 0.866 | 1.9212); (-2.3848, -5.2006, 10.2251 | 0, 0.5, 0, 0.866 | 1.9212); (2.9686, -5.0278, 11.6784 | 0, 0.5, 0, 0.866 | 2.2222); (3.0857, -6.671, 12.7267 | 0, 0.5, 0, 0.866 | 1.8673); (0.5983, -7.6241, 10.5265 | 0, 0.5, 0, 0.866 | 1.8043); (-3.5056, -7.1185, 12.4202 | 0, 0.5, 0, 0.866 | 1.9212); (-0.9026, -4.0141, 9.7944 | 0, 0.5, 0, 0.866 | 1.2101); (-1.5319, -7.6983, 8.4687 | 0, 0.5, 0, 0.866 | 1.9212); (1.4491, -7.0915, 11.5896 | 0, 0.5, 0, 0.866 | 1.0193); (4.4543, -4.4849, 13.3211 | 0, 0.5, 0, 0.866 | 1.236); (6.0889, -5.6562, 15.8013 | 0, 0.5, 0, 0.866 | 1.9212); (4.5452, -5.0559, 15.8529 | 0, 0.5, 0, 0.866 | 1.4639); (4.4719, -6.1775, 14.6494 | 0, 0.5, 0, 0.866 | 2.1843); (5.5659, -5.0687, 12.3415 | 0, 0.5, 0, 0.866 | 1.9212); (5.8308, -6.2035, 13.3897 | 0, 0.5, 0, 0.866 | 1.9212); (3.1702, -7.6922, 11.1896 | 0, 0.5, 0, 0.866 | 2.3304); (4.1145, -7.1099, 12.2527 | 0, 0.5, 0, 0.866 | 1.4928); (-0.1559, -2.8256, 12.0241 | 0, 0.5, 0, 0.866 | 1.9778); (-2.771, -3.6005, 12.4697 | 0, 0.5, 0, 0.866 | 1.9212); (-0.3495, -2.7697, 8.6877 | 0, 0.5, 0, 0.866 | 1.9212); (-4.1671, -2.9474, 11.3307 | 0, 0.5, 0, 0.866 | 1.9212); (-4.2725, -4.0501, 9.5577 | 0, 0.5, 0, 0.866 | 1.4424); (2.029, -3.4754, 11.061 | 0, 0.5, 0, 0.866 | 1.9212); (-1.9834, -3.3317, 9.1262 | 0, 0.5, 0, 0.866 | 1.9212); (1.0502, -3.0854, 14.2267 | 0, 0.5, 0, 0.866 | 1.9212); (6.4394, -3.3154, 15.6416 | 0, 0.5, 0, 0.866 | 1.9212); (4.1768, -2.9055, 16.1204 | 0, 0.5, 0, 0.866 | 1.9212); (5.8729, -3.4915, 12.3384 | 0, 0.5, 0, 0.866 | 1.9212); (1.9681, -1.4229, 14.9813 | 0, 0.5, 0, 0.866 | 1.9212); (-0.9095, -3.543, 13.6395 | 0, 0.5, 0, 0.866 | 2.1978); (7.6325, -3.7812, 14.6616 | 0, 0.5, 0, 0.866 | 1.9212); (4.3715, -3.019, 12.8502 | 0, 0.5, 0, 0.866 | 1.4155); (9.0366, -3.3564, 16.3047 | 0, 0.5, 0, 0.866 | 1.9212); (-5.8058, -5.7817, 14.9336 | 0, 0.5, 0, 0.866 | 1.9212); (-5.9095, -6.9551, 13.559 | 0, 0.5, 0, 0.866 | 1.5371); (-3.8026, -5.448, 8.2707 | 0, 0.5, 0, 0.866 | 1.9212); (-3.7761, -7.9437, 11.44 | 0, 0.5, 0, 0.866 | 1.6547); (-4.8839, -7.1854, 8.9016 | 0, 0.5, 0, 0.866 | 1.443); (0.4452, -8.0283, 8.9016 | 0, 0.5, 0, 0.866 | 1.9212); (3.1838, -7.8373, 8.9016 | 0, 0.5, 0, 0.866 | 1.9212); (3.8984, -2.813, 11.061 | 0, 0.5, 0, 0.866 | 1.9212); (6.0081, -7.4162, 12.2527 | 0, 0.5, 0, 0.866 | 1.9212); (-4.1876, -8.1582, 8.4687 | 0, 0.5, 0, 0.866 | 1.9212); (-6.6309, -6.2076, 10.9143 | 0, 0.5, 0, 0.866 | 1.9212)
+
+## 7. Transitions and final pass
+
+Each transition is a paused timeline with a ScrollTrigger: trigger is the from-section, endTrigger is the to-section, scrub 1.5. By default uProgress tweens 0 → 1 with ease none.
+- Each frame, find the transition that is mid-way (progress strictly between 0 and 1). Render both of its scenes into their HalfFloat render targets, then composite them with the transition shader into a third target.
+- When no transition is running, render only the current scene: section 1 until transition 1 starts, and so on.
+
+**1 → 2: circle reveal.**
+- Range: start "bottom top+=75%", end "top top-=75%". uRevealSmoothness .4.
+- Origin (.5, .5). Distance is measured with x scaled by aspect.
+- Radius = map(p, 0, 1, −.4, length(.5,.5)·max(aspect,1) + .4).
+- Edge softness = .4 − (1 − luminance(from))·.3, so bright areas get a harder edge.
+- colour = mix(from, to, 1 − smoothstep(radius − softness, radius + softness, distance)).
+
+**2 → 3: tilted wipe.**
+- Same range. uAngle .23, uLineAnimationDuration .98.
+- mirrorUV = (−(1 − uv.x), uv.y).
+- angle = map(clamp(p, 0, .98), 0, .98, .23, 0).
+- coords = rotate2d(angle)·mirrorUV, where rotate2d = mat2(cos, −sin, sin, cos).
+- colour = mix(from, to, 1 − smoothstep(−.001, .001, coords.y − p)). The new scene rises from the bottom behind a tilted edge that straightens as it goes.
+
+**3 → 4: magnifier.**
+- Range: start "bottom top+=120%", end "top top−=100%".
+- uOrigin = the magnifier element's top-left corner as (x/w, (h − y)/h). That corner is the magnifier's centre, because the element is a 0 × 0 anchor.
+- revealStop = innerWidth/w/2 × .78 when the screen is landscape, else innerWidth/h/2 × .87.
+- Timeline:
+  - uProgress 0 → revealStop over .33 (sine.out) at 0.
+  - The magnifier fades in (autoAlpha 0 → 1 over .1) at 0.
+  - The crosshair scales 0 → 1 over .3 at 0.
+  - Ring 1 goes from rotate 33° and scale 0 to 0° and scale 1 over .35 at 0. Ring 2 does the same from −33°, starting at .05.
+  - The label fades in over .1 at .2, and fades out over .05 at .5.
+  - At .5 the magnifier fades over .1 while scaling to 2 over .15 (sine.in), and uProgress goes to 1 over .5 (sine.in).
+- **Shader uniforms:** uRevealSmoothness .03, uDistortionToAmount .6, uDistortionExponent 2, uBeginUndistort .35, uNoiseScale 10, uNoiseStrength .217, uNoiseSpeed 1.793, uZoomMaxScale 2, uZoomMinScale .62, uZoomRadiusEndPoint .457, uRippleAmplitude .01, uRippleSpeed 6, uRippleFrequency 20, uRipplePadding .02, uRippleSmoothness .1, uStartUnripple .7, uRippleStart .2, uRippleShakeEnd .5, uRippleShakeAmount 10.
+- **Shader steps:**
+  1. Reveal radius: map(p, 0, 1, 0, furthestCornerDistance × max(aspect,1)). mask = smoothstep(r − .06, r − .03, distance).
+  2. From-scene: zoomed toward the origin by a scale going 1 → 1/2.
+  3. To-scene: pinch-distorted. Its pinch amount = map(clamp(p, .35, 1), .35, 1, .6, 0) plus a sine noise. It is zoomed by map(clamp(radius, 0, r), 0, r × .457, mix(.62, 1, p), 1) and offset by a ripple: cos(len·20 − time·6 + shake) × amplitude, where the amplitude fades in to .2 and out from .7, and the shake goes 10 → 0 by .5.
+  4. colour = mix(from, to, 1 − mask).
+
+**Fluid (cursor).** A stable-fluids velocity field at 256 px on the short side (pressure Jacobi × 12 with decay .991, advection dissipation .969).
+- Each pointer move splats a gaussian at the pointer with radius .049 (aspect-corrected) and force (dx, dy)/screen × 500.
+- **Final pass,** in order:
+  1. uv offset = −normalize(velocity)·min(|velocity|, 1)·.02, plus a highlight of + min(|velocity|, 1)·.035.
+  2. Chromatic aberration: 5 taps. Tap k samples .5 + d·(1 + (−.032·1.46)·|d|²·k/4) with RGB weights (1 − t, 1 − |t − .5|·2, t), normalised.
+  3. Gamma 1/2.2.
+  4. Vignette: mix(#0e0d0f, colour, mix(1, smoothstep(.85, .2, |uv − .5|·1.15), vignette)). The vignette value is the current scene's, lerped across transitions.
+  5. Grain: soft-light with a per-frame hash noise at strength .152.
+- Renderer: antialias off, DPR min(devicePixelRatio, 1.5), or 1.75 on phones. sRGB output, no tone mapping.
+
+## 8. Text blocks and their scroll choreography
+
+Every block has a timeline whose progress f comes from the camera path:
+- f = clamp(map(cam, s − in, s, 0, .5), 0, .5) + clamp(map(cam, s + visible, s + out + visible, 0, .5), 0, .5).
+- s is the exported ui-marker time of the block's own marker. Only some markers carry a block: section 2 uses ui-markers 1 and 6 (.0818 and .7162), section 4 uses ui-markers 3 and 5 (.6809 and .9287); the other markers have no text. in, out and visible are the block's thresholds.
+- **fadeUp:** each line (.l span) goes from y 30 and autoAlpha 0 to y 0 and autoAlpha 1 over 1s (customInOut, stagger .1).
+- **Standard block:** fadeUp on the title at 0 and on the text at .2. The label "half" sits at the end of that. Then title and text go to autoAlpha 0 over the same duration (linear).
+
+Shared type: headlines are 4.4rem, weight 300, line-height 1.08, letter-spacing −.012em. Paragraphs are 1.15rem, line-height 1.55, max 31rem, opacity .9. The kicker is .85rem, weight 500, .32em tracking, uppercase. Every block has text-shadow 0 0 2.2rem rgba(20,19,21,.32).
+
+| Section | Marker | Kind (in / out / visible) | Position | Text |
+|---|---|---|---|---|
+| 1 | 0 | landing | centred, bottom padding 20vh, title 5rem | "Ten thousand miles / on white wings", kicker "Follow the great migration" |
+| 1 | .3686 | intro (same as landing) | centred, bottom padding 20vh, 3rem, max 52rem | "Every autumn the snow geese leave the Arctic and fly south in flocks so large they turn the sky white." |
+| 2 | .0818 | project (.05 / .03 / .03): title at 0, subtitle at .6, text at .7, button fades in at .8 | centred | "Introducing / Northline Migration", subtitle "Tracking the great flyways" (1.5rem), text "A five-year study that follows the snow geese from the Arctic tundra to the southern lakes, one flock at a time.", pill button "The Journey" |
+| 2 | .7162 | standard (.1 / .02 / .03) | left, 9vw, vertically centred | "We will follow / three flyways" + "From the Arctic coast to the southern wetlands, small tags will map every stop the flocks make on their way south." |
+| 3 | .2892 | capture (.2 / .6): fadeUp title, then the inner block moves yPercent −100 (sine.in) in the second half | centred, 22vh from the top | "What the ice / remembers" |
+| 3 | .8273 | standard (.1 / .03 / .05) | right column, 10vw from the right | "It starts with / ice crystals" + "Each winter the lake freezes in thin layers. The crystals hold a record of the cold, and of the open water the geese depend on." |
+| 4 | .6809 | standard (.05 / .05 / .03) | right, 9vw | "Geese fly in / perfect formation" + "Flying in a V saves each bird energy. They take turns at the front, so the whole flock can cover a thousand miles in a day." |
+| 4 | .9287 | close (.05 / .01 / 1): fadeUp title, buttons fade in over .2 at .4, the whole block fades out in the second half | bottom centre, 12vh up | "Follow the migration / with us" + pill buttons "The Sky", "The Birds", "The Journey" |
+
+**Landing and intro block timeline:**
+- The inner block scales .8 → 1.1 over 1 (linear).
+- autoAlpha 0 → 1 over 0–.333, and 1 → 0 over .666–.999.
+- The landing also fades the scroll prompt out over .3 from .666.
+
+**Pill buttons:** .9rem × 1.5rem padding, a 1px rgba(238,239,242,.6) border, radius 3rem, .8rem, weight 500, .2em tracking, uppercase. On hover the button fills with ink and the text turns dark.
+
+**Magnifier** (inside the section 3 layer):
+- A 0 × 0 anchor at left 25%, bottom 16.5rem, holding a 30rem square centred on it.
+- The SVG (viewBox 300 × 300, stroke #eeeff2):
+  - a crosshair of four 14-unit ticks starting 18 units from the centre;
+  - ring 1: r 149, width 1, dasharray "460 20 2 20";
+  - ring 2: r 138, width .7, opacity .6, dasharray "2 6".
+- The label sits at top 15%, left 90%, preceded by a .45rem dot: "Ice crystals" + "200x zoom" (opacity .6), .8rem, weight 500, .2em tracking, uppercase.
+
+## 9. Loader and intro
+
+- Load every texture and model. The loader arc fills 0 → 100 over .6s (power2.out) while the number counts up.
+- **When everything is ready**, a timeline with delay .9 and defaults .3 / power3.inOut:
+  - the ring fades out over .8 and scales to .98 over .9, both at .8;
+  - the loader background fades out over .75 at 1.0 (pointer-events off at 1.5);
+  - playIntro is called at 1.0.
+- **playIntro** (expo.out):
+  - Section 1 cameraZTranslate 3 → 0 over 3s.
+  - The landing block's progress 0 → .5 over 2.5s, starting at .5s.
+  - At 2s, scroll unlocks and section 1's text starts following scroll.
+  - At 3s, the scroll prompt goes from y 4rem and autoAlpha 0 to y 0 and visible over 1.5s. Cancel this if the landing has already scrolled out.
+
+**Sound:** looping brown-noise wind through a lowpass filter at 600 Hz, its frequency moved ±260 Hz by a .07 Hz oscillator, gain ramped to .5 over .8s.
+
+## 10. Tablet and phone
+
+**Below 1024px:**
+- Root 13px, hairline from 13rem.
+- Headlines 3.4rem, landing 3.9rem, intro 2.8rem.
+- Top blocks start 18vh down.
+- The magnifier is centred at 52% height with a 22rem ring and its label above the ring on the right. Its text block is centred at the bottom.
+- Side blocks get 4rem padding.
+
+**Below 744px:**
+- Root 12px. Logo, nav, menu and sound at 1.6rem from the edges; the hairline is hidden.
+- Headlines 2.4rem, landing 2.75rem (17vh bottom padding), intro 1.9rem.
+- Paragraphs 1.1rem, full width with 1.6rem padding.
+- Top blocks start 17vh down.
+- Side blocks become centred bottom blocks (14vh).
+- Magnifier at 50% height with a 17rem ring.
+- Section 1 and section 3 particle counts are halved; section 1 has 1,000 geese.
+- On touch devices, pointer parallax and drift are off.
+
+## 11. Acceptance checklist
+- The loader fills, the ring fades, the camera pushes up into the goose vortex and the headline grows in. "Scroll to explore" rises in at 3s, and scroll is locked for the first 2s.
+- Each wheel step glides for 2s, and every scene lags its scroll by the 1.5s scrub.
+- The vortex turns continuously. Moving the mouse tilts the camera and rolls it a little, and leaves a faint ripple trail.
+- A soft circle opens from the centre into the moon scene. The project block, then the moon from the side with "We will follow three flyways". No other text in the moon scene.
+- A tilted line wipes up into the dawn sky. The camera sinks through the sky past the V formations and through the ice.
+- The magnifier rings spin in and the lens shows a crystal at 200x zoom, then it bursts open into the creature pass.
+- Crystals, then buntings, then geese, then owls appear in turn. The camera ends looking up at the owls, with only "Geese fly in perfect formation" before "Follow the migration with us" at the end.
+- No console errors. Every asset loads from the URLs above.

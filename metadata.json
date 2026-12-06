@@ -1,0 +1,6 @@
+{
+  "name": "Northline Migration",
+  "description": "Northline Migration follows the snow geese from the Arctic to the southern lakes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

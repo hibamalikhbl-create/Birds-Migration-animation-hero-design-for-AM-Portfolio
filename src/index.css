@@ -1,0 +1,974 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #eeeff2;
+  --silver: #d3d5db;
+  --cool-grey: #9a9ba7;
+  --warm-grey: #5d585b;
+  --dark: #1f1d1f;
+  --vignette: #0e0d0f;
+  --ease-custom: cubic-bezier(0.32, 0.02, 0, 1);
+  font-size: clamp(12px, 0.6944vw, 16px);
+}
+
+@media (max-width: 1024px) {
+  :root {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 744px) {
+  :root {
+    font-size: 12px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--dark);
+  color: var(--ink);
+  font-family: "Exo 2", sans-serif;
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+html.scroll-locked,
+html.scroll-locked body {
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--dark);
+  color: var(--ink);
+  font-family: "Exo 2", sans-serif;
+  font-weight: 300;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 4px;
+}
+
+/* 1. Loader */
+.nl-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 50%, #3b383b 0%, #1f1d1f 70%);
+  cursor: pointer;
+  user-select: none;
+}
+
+.nl-loader-ring {
+  position: relative;
+  width: 9rem;
+  height: 9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nl-loader-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.nl-loader-track {
+  fill: none;
+  stroke: rgba(238, 239, 242, 0.18);
+  stroke-width: 1;
+}
+
+.nl-loader-arc {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-dasharray: 301.6;
+  stroke-dashoffset: 301.6;
+}
+
+.nl-loader-pct {
+  position: absolute;
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+  padding-left: 0.2em;
+  color: var(--ink);
+}
+
+.nl-loader-audio-hint {
+  position: absolute;
+  bottom: 3rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.nl-loader-credit {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.65rem;
+  font-weight: 400;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  opacity: 0.38;
+  white-space: nowrap;
+}
+
+/* 2. WebGL Canvas */
+.nl-canvas-wrap {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: auto;
+}
+
+.nl-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 3. Header frame */
+.nl-header {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.nl-logo {
+  position: absolute;
+  left: 2.6rem;
+  top: 2.2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  pointer-events: auto;
+  transition: opacity 0.25s ease;
+}
+
+.nl-logo:hover {
+  opacity: 0.85;
+}
+
+.nl-logo-icon {
+  width: 1.9rem;
+  height: 3rem;
+  flex-shrink: 0;
+}
+
+.nl-logo-wordmark {
+  display: flex;
+  flex-direction: column;
+  font-weight: 400;
+  font-size: 1.05rem;
+  letter-spacing: 0.26em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.nl-hairline {
+  position: absolute;
+  top: 2.85rem;
+  left: 15rem;
+  right: 6.4rem;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(238, 239, 242, 0) 0%,
+    rgba(238, 239, 242, 0.35) 12%,
+    rgba(238, 239, 242, 0.35) 88%,
+    rgba(238, 239, 242, 0.1) 100%
+  );
+  pointer-events: none;
+}
+
+.nl-nav {
+  position: absolute;
+  left: 2.6rem;
+  top: 7.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.25rem;
+  pointer-events: auto;
+}
+
+.nl-nav-link {
+  font-size: 0.92rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.85;
+  color: var(--ink);
+  transition: opacity 0.25s var(--ease-custom), transform 0.25s var(--ease-custom);
+  white-space: nowrap;
+}
+
+.nl-nav-link:hover {
+  opacity: 1;
+  transform: translateX(0.25rem);
+}
+
+.nl-menu-btn {
+  position: absolute;
+  right: 2.6rem;
+  top: 1.65rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background-color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  pointer-events: auto;
+  transition: transform 0.3s var(--ease-custom), opacity 0.2s ease;
+}
+
+.nl-menu-btn:hover {
+  transform: scale(1.07);
+}
+
+.nl-menu-line {
+  width: 0.95rem;
+  height: 1.3px;
+  background-color: var(--dark);
+  display: block;
+}
+
+/* Full-screen menu panel */
+.nl-menu-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background-color: rgba(31, 29, 31, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.2rem;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.5s var(--ease-custom), visibility 0.5s var(--ease-custom);
+}
+
+.nl-menu-panel.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.nl-menu-close {
+  position: absolute;
+  right: 2.6rem;
+  top: 1.65rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background-color: var(--ink);
+  color: var(--dark);
+  font-size: 0.95rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: transform 0.3s var(--ease-custom);
+}
+
+.nl-menu-close:hover {
+  transform: scale(1.08) rotate(90deg);
+}
+
+.nl-menu-panel-link {
+  font-size: 3.4rem;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  opacity: 0.85;
+  transition: opacity 0.3s var(--ease-custom), letter-spacing 0.35s var(--ease-custom);
+}
+
+.nl-menu-panel-link:hover {
+  opacity: 1;
+  letter-spacing: 0.1em;
+}
+
+.nl-menu-credit {
+  position: absolute;
+  bottom: 2.6rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--silver);
+  opacity: 0.55;
+}
+
+/* Sound button */
+.nl-sound-btn {
+  position: absolute;
+  right: 2.6rem;
+  bottom: 2.4rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  border: 1px solid rgba(238, 239, 242, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5px;
+  pointer-events: auto;
+  transition: border-color 0.25s ease, transform 0.25s var(--ease-custom);
+}
+
+.nl-sound-btn:hover {
+  border-color: var(--ink);
+  transform: scale(1.06);
+}
+
+.nl-sound-bar {
+  width: 2px;
+  height: 0.4rem;
+  background-color: var(--ink);
+  transform: scaleY(0.5);
+  transform-origin: center;
+  transition: transform 0.3s ease;
+}
+
+.nl-sound-btn.is-playing .nl-sound-bar {
+  animation: nl-eq 1s ease-in-out infinite;
+}
+
+.nl-sound-btn.is-playing .nl-sound-bar:nth-child(1) {
+  animation-delay: 0s;
+}
+.nl-sound-btn.is-playing .nl-sound-bar:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.nl-sound-btn.is-playing .nl-sound-bar:nth-child(3) {
+  animation-delay: -0.6s;
+}
+.nl-sound-btn.is-playing .nl-sound-bar:nth-child(4) {
+  animation-delay: -0.3s;
+}
+
+@keyframes nl-eq {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  50% {
+    transform: scaleY(1.6);
+  }
+}
+
+/* Persistent bottom-left studio credit */
+.nl-corner-credit {
+  position: absolute;
+  left: 2.6rem;
+  bottom: 2.6rem;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ink);
+  opacity: 0.5;
+  pointer-events: none;
+  text-shadow: 0 0 1.4rem rgba(20, 19, 21, 0.5);
+  white-space: nowrap;
+}
+
+/* 4. Scroll prompt */
+.nl-scroll-prompt {
+  position: fixed;
+  bottom: 2.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.nl-scroll-prompt-text {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+  text-shadow: 0 0 1.6rem rgba(20, 19, 21, 0.45);
+}
+
+.nl-scroll-prompt-line {
+  width: 1px;
+  height: 2.2rem;
+  background: linear-gradient(180deg, rgba(238, 239, 242, 0.95) 0%, rgba(238, 239, 242, 0) 100%);
+  transform-origin: top center;
+  animation: nl-scroll-line 2.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+@keyframes nl-scroll-line {
+  0% {
+    transform: scaleY(0);
+    transform-origin: top center;
+  }
+  45% {
+    transform: scaleY(1);
+    transform-origin: top center;
+  }
+  55% {
+    transform: scaleY(1);
+    transform-origin: bottom center;
+  }
+  100% {
+    transform: scaleY(0);
+    transform-origin: bottom center;
+  }
+}
+
+/* 5. Fixed UI layers */
+.nl-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.nl-layer.is-first {
+  opacity: 1;
+  visibility: visible;
+}
+
+.nl-block {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  text-shadow: 0 0 2.2rem rgba(20, 19, 21, 0.32);
+  pointer-events: none;
+}
+
+.nl-block-inner {
+  display: flex;
+  flex-direction: column;
+  will-change: transform, opacity;
+}
+
+.nl-block--landing {
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+  padding-bottom: 20vh;
+}
+
+.nl-block--landing .nl-block-inner {
+  align-items: center;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.nl-block--intro {
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+  padding-bottom: 20vh;
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
+.nl-block--intro .nl-block-inner {
+  align-items: center;
+  max-width: 52rem;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.nl-block--center {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 2rem;
+}
+
+.nl-block--center .nl-block-inner {
+  align-items: center;
+}
+
+.nl-block--left {
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  padding-left: 9vw;
+  padding-right: 2rem;
+}
+
+.nl-block--top {
+  align-items: center;
+  justify-content: flex-start;
+  text-align: center;
+  padding-top: 22vh;
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
+.nl-block--right-ice {
+  align-items: flex-end;
+  justify-content: center;
+  text-align: left;
+  padding-right: 10vw;
+  padding-left: 2rem;
+}
+
+.nl-block--right {
+  align-items: flex-end;
+  justify-content: center;
+  text-align: left;
+  padding-right: 9vw;
+  padding-left: 2rem;
+}
+
+.nl-block--close {
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+  padding-bottom: 12vh;
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
+.nl-block--close .nl-block-inner {
+  align-items: center;
+}
+
+/* Typography */
+.nl-kicker {
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin-bottom: 1.15rem;
+  opacity: 0.92;
+}
+
+.nl-h1 {
+  margin: 0;
+  font-size: 4.4rem;
+  font-weight: 300;
+  line-height: 1.08;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+
+.nl-h1--landing {
+  font-size: 5rem;
+}
+
+.nl-intro-copy {
+  margin: 0;
+  font-size: 3rem;
+  font-weight: 300;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.nl-subtitle {
+  margin: 1.1rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  color: var(--silver);
+}
+
+.nl-p {
+  margin: 1.4rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 300;
+  line-height: 1.55;
+  max-width: 31rem;
+  opacity: 0.9;
+  color: var(--ink);
+}
+
+.nl-p--center {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.l {
+  display: block;
+  overflow: visible;
+}
+
+.l > span {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+
+/* Pill buttons (exact spec) */
+.nl-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 2.2rem;
+  pointer-events: none;
+}
+
+.nl-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.9rem 1.5rem;
+  border: 1px solid rgba(238, 239, 242, 0.6);
+  border-radius: 3rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background-color: transparent;
+  pointer-events: auto;
+  white-space: nowrap;
+  transition:
+    background-color 0.3s var(--ease-custom),
+    color 0.3s var(--ease-custom),
+    border-color 0.3s var(--ease-custom);
+}
+
+.nl-pill-btn:hover {
+  background-color: var(--ink);
+  border-color: var(--ink);
+  color: var(--dark);
+}
+
+.nl-close-credit {
+  margin-top: 2rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--silver);
+  opacity: 0.65;
+}
+
+/* Magnifier (inside section 3 layer) */
+.nl-mag-anchor {
+  position: absolute;
+  left: 25%;
+  bottom: 16.5rem;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.nl-mag-box {
+  position: absolute;
+  width: 30rem;
+  height: 30rem;
+  left: -15rem;
+  top: -15rem;
+}
+
+.nl-mag-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.nl-mag-svg g {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.nl-mag-label {
+  position: absolute;
+  top: 15%;
+  left: 90%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  text-shadow: 0 0 1.4rem rgba(20, 19, 21, 0.55);
+}
+
+.nl-mag-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background-color: var(--ink);
+  margin-top: 0.28rem;
+  flex-shrink: 0;
+}
+
+.nl-mag-sub {
+  display: block;
+  opacity: 0.6;
+  margin-top: 0.2rem;
+}
+
+/* 6. Scroll sections (2600vh total) */
+.nl-sections {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.nl-sec-1 {
+  height: 300vh;
+}
+
+.nl-sec-2 {
+  height: 700vh;
+}
+
+.nl-sec-3 {
+  height: 600vh;
+}
+
+.nl-sec-4 {
+  height: 1000vh;
+}
+
+/* WebGL fallback */
+.nl-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2rem;
+  background: radial-gradient(circle at 50% 45%, #3b383b 0%, #1f1d1f 75%);
+  color: var(--ink);
+}
+
+/* Tablet <= 1024px */
+@media (max-width: 1024px) {
+  .nl-hairline {
+    left: 13rem;
+  }
+
+  .nl-h1 {
+    font-size: 3.4rem;
+  }
+
+  .nl-h1--landing {
+    font-size: 3.9rem;
+  }
+
+  .nl-intro-copy {
+    font-size: 2.8rem;
+  }
+
+  .nl-block--top {
+    padding-top: 18vh;
+  }
+
+  .nl-block--left,
+  .nl-block--right {
+    padding-left: 4rem;
+    padding-right: 4rem;
+  }
+
+  .nl-mag-anchor {
+    left: 50%;
+    top: 52%;
+    bottom: auto;
+  }
+
+  .nl-mag-box {
+    width: 22rem;
+    height: 22rem;
+    left: -11rem;
+    top: -11rem;
+  }
+
+  .nl-mag-label {
+    top: -2.6rem;
+    left: auto;
+    right: 0;
+  }
+
+  .nl-block--right-ice {
+    align-items: center;
+    justify-content: flex-end;
+    text-align: center;
+    padding-right: 4rem;
+    padding-left: 4rem;
+    padding-bottom: 11vh;
+  }
+
+  .nl-block--right-ice .nl-block-inner {
+    align-items: center;
+  }
+}
+
+/* Phone <= 744px */
+@media (max-width: 744px) {
+  .nl-logo {
+    left: 1.6rem;
+    top: 1.6rem;
+  }
+
+  .nl-nav {
+    left: 1.6rem;
+    top: 6.2rem;
+  }
+
+  .nl-menu-btn,
+  .nl-menu-close {
+    right: 1.6rem;
+    top: 1.6rem;
+  }
+
+  .nl-sound-btn {
+    right: 1.6rem;
+    bottom: 1.6rem;
+  }
+
+  .nl-corner-credit {
+    left: 1.6rem;
+    bottom: 2.15rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.18em;
+  }
+
+  .nl-hairline {
+    display: none;
+  }
+
+  .nl-h1 {
+    font-size: 2.4rem;
+  }
+
+  .nl-h1--landing {
+    font-size: 2.75rem;
+  }
+
+  .nl-block--landing {
+    padding-bottom: 17vh;
+  }
+
+  .nl-intro-copy {
+    font-size: 1.9rem;
+  }
+
+  .nl-p {
+    font-size: 1.1rem;
+    max-width: 100%;
+    padding-left: 1.6rem;
+    padding-right: 1.6rem;
+  }
+
+  .nl-block--top {
+    padding-top: 17vh;
+  }
+
+  .nl-block--left,
+  .nl-block--right,
+  .nl-block--right-ice {
+    align-items: center;
+    justify-content: flex-end;
+    text-align: center;
+    padding-left: 1.6rem;
+    padding-right: 1.6rem;
+    padding-bottom: 14vh;
+  }
+
+  .nl-block--left .nl-block-inner,
+  .nl-block--right .nl-block-inner,
+  .nl-block--right-ice .nl-block-inner {
+    align-items: center;
+  }
+
+  .nl-mag-anchor {
+    top: 50%;
+  }
+
+  .nl-mag-box {
+    width: 17rem;
+    height: 17rem;
+    left: -8.5rem;
+    top: -8.5rem;
+  }
+
+  .nl-menu-panel-link {
+    font-size: 2.4rem;
+  }
+}
